@@ -1,8 +1,12 @@
 using Lab3;
+using MQTTnet;
+using System.Text.Json;
 
 public class Program
 {
-    public static void Main(string[] args)
+    private record SensorConfiguration(Sensor Sensor, string Topic, string Unit);
+
+    public static async Task Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
 
@@ -30,36 +34,67 @@ public class Program
             return;
         }
 
-        // Demonstrate simulated commands independently of random sensor readings.
+        const string prefix = "fuelSupply/1/sensors/";
+        SensorConfiguration[] sensors =
+        {
+            new(level, prefix + "level", level.Unit),
+            new(temperature, prefix + "temperature", temperature.Unit),
+            new(pressureBefore, prefix + "pressure/afterPump", pressureBefore.Unit),
+            new(pressureAfter, prefix + "pressure/afterFilter", pressureAfter.Unit),
+            new(flow, prefix + "flow", flow.Unit),
+            new(speed, prefix + "pump/speed", speed.Unit),
+            new(position, prefix + "controlValve/position", position.Unit),
+            new(pumpState, prefix + "pump/state", ""),
+            new(valveState, prefix + "shutoffValve/state", "")
+        };
+
+        // Connect to the local Mosquitto broker.
+        var factory = new MqttClientFactory();
+        using var mqttClient = factory.CreateMqttClient();
+        var options = new MqttClientOptionsBuilder()
+            .WithTcpServer("127.0.0.1", 1883)
+            .Build();
+
+        await mqttClient.ConnectAsync(options);
+        Console.WriteLine("Connected to MQTT broker.");
+
         system.Start();
-        system.Pump.SetValue(true);
-        system.PumpSpeed.SetValue(60);
-        system.ValvePosition.SetValue(50);
-        system.ShutoffValve.SetValue(true);
-
-        system.Monitor();
-
-        Console.WriteLine("=== Fuel supply system: simulation ===");
-        Console.WriteLine("\nInputs:");
-        foreach (var sensor in system.Sensors)
+        try
         {
-            if (sensor is AnalogSensor analog)
-                Console.WriteLine($"{analog.Name}: {analog.Value:F2} {analog.Unit}");
-            else if (sensor is DiscreteSensor discrete)
-                Console.WriteLine($"{discrete.Name}: {(discrete.State ? "ON" : "OFF")}");
-        }
+            for (int iteration = 1; iteration <= 10; iteration++)
+            {
+                Console.WriteLine($"Cycle {iteration}/10");
 
-        Console.WriteLine("\nOutputs:");
-        foreach (var output in system.Outputs)
+                foreach (var configuration in sensors)
+                {
+                    configuration.Sensor.ReadValue();
+
+                    string payload = JsonSerializer.Serialize(new
+                    {
+                        value = Math.Round(configuration.Sensor.Value, 2),
+                        unit = configuration.Unit,
+                        measuredAtUtc = DateTimeOffset.UtcNow
+                    });
+
+                    var message = new MqttApplicationMessageBuilder()
+                        .WithTopic(configuration.Topic)
+                        .WithPayload(payload)
+                        .Build();
+
+                    await mqttClient.PublishAsync(message);
+                    Console.WriteLine($"{configuration.Topic} {payload}");
+                }
+
+                if (iteration < 10)
+                    await Task.Delay(TimeSpan.FromSeconds(2));
+            }
+        }
+        finally
         {
-            if (output is AnalogOutput analog)
-                Console.WriteLine($"{analog.Name}: {analog.Value:F2} %");
-            else if (output is DiscreteOutput discrete)
-                Console.WriteLine($"{discrete.Name}: {(discrete.Value ? "ON" : "OFF")}");
+            system.Stop();
+            if (mqttClient.IsConnected)
+                await mqttClient.DisconnectAsync();
         }
-
-        Console.WriteLine($"\nSystem running: {system.IsRunning}");
-        system.Stop();
     }
 
     private static void SelfTest(FuelSupplySystem system)
