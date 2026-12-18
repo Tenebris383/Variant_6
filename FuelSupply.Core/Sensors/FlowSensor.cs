@@ -1,4 +1,4 @@
-namespace Lab3;
+namespace FuelSupply.Core.Sensors;
 
 public class FlowSensor : AnalogSensor
 {

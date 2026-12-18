@@ -1,4 +1,5 @@
-using Lab3;
+using FuelSupply.Core;
+using FuelSupply.Core.Sensors;
 using MQTTnet;
 using System.Text.Json;
 

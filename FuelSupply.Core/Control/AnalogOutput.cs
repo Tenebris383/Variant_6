@@ -1,4 +1,4 @@
-namespace Lab3;
+namespace FuelSupply.Core.Control;
 
 public class AnalogOutput : Output
 {

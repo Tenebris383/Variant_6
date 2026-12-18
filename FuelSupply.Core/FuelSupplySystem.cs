@@ -1,4 +1,7 @@
-namespace Lab3;
+using FuelSupply.Core.Sensors;
+using FuelSupply.Core.Control;
+
+namespace FuelSupply.Core;
 
 public class FuelSupplySystem
 {
